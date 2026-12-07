@@ -1,4 +1,4 @@
-# 实习岗位数据看板（采集 → 清洗 → 入库 → 接口 → 前端）
+﻿# 实习岗位数据看板（采集 → 清洗 → 入库 → 接口 → 前端）
 
 从实习僧公开页面抓岗位，清洗成结构化字段入 SQLite，用 FastAPI 提供查询接口，前端一个页面做统计看板。
 当前库里有 **142 个岗位**（抓了 8 个关键词 × 3 页共 187 条岗位链接，按岗位 id 去重后 142 条），杭州 121 条、全国 21 条。
@@ -12,20 +12,22 @@ Python 3.12 · Playwright（驱动本机 Chrome）· BeautifulSoup 思路的 CSS
 ## 快速开始
 
 ```bash
-cd D:\bangong\projects\jobboard
+# 0) 装依赖（建议在项目目录下建虚拟环境）
+python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m playwright install chromium   # 首次跑采集才需要
 
-# 1) 采集（Playwright 控制本机 Chrome，两段式：列表页取链接 → 详情页取薪资/JD）
+# 1) 直接演示：仓库里自带一份 187 条真实抓取样本，入库即可
+.venv\Scripts\python.exe pipeline.py --from-json data\sample_raw.json
+
+# 2) 想自己重新抓（Playwright 驱动本机 Chrome，两段式：列表页取链接 → 详情页取薪资/JD）
 .venv\Scripts\python.exe crawl_shixiseng.py --keyword Python --keyword 后端 --pages 3
-
-# 2) 清洗入库（幂等，重复跑只更新 last_seen）
-.venv\Scripts\python.exe pipeline.py --from-json data/raw_shixiseng.json
 
 # 3) 起服务
 .venv\Scripts\python.exe -m uvicorn app:app --port 8000
 ```
 
-浏览器打开 <http://127.0.0.1:8000>。
+浏览器打开 <http://127.0.0.1:8000>。`data/sample_raw.json` 是提交进仓库的样本，`data/raw_shixiseng.json` 是爬虫每次运行覆盖的工作文件（已 gitignore）。
 
 ## 目录
 
@@ -92,3 +94,5 @@ cd D:\bangong\projects\jobboard
 ```
 
 覆盖：薪资 8 种写法、方向分类 12 条、学历归一 5 条、入库去重与原始快照、接口分页/过滤/参数校验（limit 越界返 422）/详情 404。
+
+
