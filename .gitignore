@@ -1,0 +1,9 @@
+﻿# 虚拟环境 / 数据库 / 缓存
+venv/
+.venv/
+__pycache__/
+*.pyc
+data/*.db
+data/*.db-wal
+data/*.db-shm
+logs/
