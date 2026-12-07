@@ -6,7 +6,7 @@
     python pipeline.py --pages 5
     python pipeline.py --source real --keyword Python后端 --city 杭州
 
-面试要讲的三件事：
+实现要点：
 1. 去重为什么放数据库：`INSERT OR IGNORE` + 唯一索引(source, source_id)，
    并发下也不会插重；Python 里先 select 再 insert 在并发时会崩。
 2. 为什么每页单独 commit：崩在第 5 页，前 4 页的数据还在，不用重抓。

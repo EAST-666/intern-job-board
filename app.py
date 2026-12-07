@@ -5,7 +5,7 @@
     uvicorn app:app --reload --port 8000
     浏览器打开 http://127.0.0.1:8000
 
-接口设计要点（面试会问）：
+接口设计要点：
 - 全部只读：数据由 pipeline.py 写，接口只查，不会互相打架。
 - 分页用 limit/offset（不是 page），前端算 offset = (page-1)*size，简单可靠。
 - 统计一律用 SQL 的 GROUP BY / 聚合算，不要把全表拉到 Python 里再数。
