@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import random
 import re
@@ -37,6 +38,16 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 PUA = re.compile(r"[\ue000-\uf8ff]")
+
+LOG_DIR = os.path.join(os.path.dirname(__file__), "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    handlers=[logging.FileHandler(os.path.join(LOG_DIR, "crawl.log"), encoding="utf-8"),
+              logging.StreamHandler()],
+)
+log = logging.getLogger("crawl")
 
 
 def clean(text: str) -> str:
@@ -72,7 +83,7 @@ def collect_links(page, keywords: list[str], city: str, pages: int) -> list[dict
                 page.wait_for_timeout(random.randint(400, 800))
                 cards = page.query_selector_all(".intern-item")
             except Exception as exc:
-                print(f"[warn] 列表 {kw} p{no} 失败: {type(exc).__name__}: {exc}", flush=True)
+                log.info(f"[warn] 列表 {kw} p{no} 失败: {type(exc).__name__}: {exc}")
                 continue
 
             got = 0
@@ -89,7 +100,7 @@ def collect_links(page, keywords: list[str], city: str, pages: int) -> list[dict
                 if title and link:
                     found.append({"title": title, "company": company, "link": link, "keyword": kw})
                     got += 1
-            print(f"[list] {kw} p{no}: {got} 条", flush=True)
+            log.info(f"[list] {kw} p{no}: {got} 条")
             time.sleep(random.uniform(1.0, 2.2))
     return found
 
@@ -128,7 +139,7 @@ def main() -> int:
     keywords = args.keyword or DEFAULT_KEYWORDS
     rows = load_existing()
     seen = {r["link"] for r in rows}
-    print(f"[start] 已有 {len(rows)} 条", flush=True)
+    log.info(f"[start] 已有 {len(rows)} 条")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=not args.headed)
@@ -140,7 +151,7 @@ def main() -> int:
         todo = [x for x in links if x["link"] not in seen]
         if args.limit:
             todo = todo[: args.limit]
-        print(f"[plan] 列表拿到 {len(links)}，待抓详情 {len(todo)}", flush=True)
+        log.info(f"[plan] 列表拿到 {len(links)}，待抓详情 {len(todo)}")
 
         added = 0
         for i, item in enumerate(todo, 1):
@@ -149,7 +160,7 @@ def main() -> int:
                 page.wait_for_timeout(random.randint(700, 1400))
                 detail = parse_detail(page)
                 if not detail["salary_raw"]:
-                    print(f"[skip] {i}/{len(todo)} 无薪资字段（可能要求登录）: {item['title'][:20]}", flush=True)
+                    log.info(f"[skip] {i}/{len(todo)} 无薪资字段（可能要求登录）: {item['title'][:20]}")
                     continue
                 row = {**item, **detail,
                        "crawled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -159,15 +170,15 @@ def main() -> int:
                 added += 1
                 if added % 20 == 0:
                     save(rows)
-                    print(f"[save] {i}/{len(todo)} 已累积 {len(rows)}", flush=True)
+                    log.info(f"[save] {i}/{len(todo)} 已累积 {len(rows)}")
             except Exception as exc:
-                print(f"[warn] 详情 {i} 失败 {type(exc).__name__}: {exc}", flush=True)
+                log.info(f"[warn] 详情 {i} 失败 {type(exc).__name__}: {exc}")
             time.sleep(random.uniform(0.6, 1.4))
 
         save(rows)
         browser.close()
 
-    print(f"[done] 本次新增 {added}，累计 {len(rows)} → {OUT_FILE}", flush=True)
+    log.info(f"[done] 本次新增 {added}，累计 {len(rows)} → {OUT_FILE}")
     return 0
 
 
