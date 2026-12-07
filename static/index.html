@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>实习岗位数据看板</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { --line:#e6e8eb; --muted:#6b7280; --ink:#111827; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink);
+         background:#f7f8fa; }
+  header { padding:18px 28px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { padding:20px 28px 40px; max-width:1320px; margin:0 auto; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:16px; }
+  .bar input, .bar select { padding:7px 10px; border:1px solid var(--line); border-radius:8px;
+                            background:#fff; font-size:13px; }
+  .bar button { padding:7px 16px; border:0; border-radius:8px; background:#2563eb; color:#fff;
+                font-size:13px; cursor:pointer; }
+  .bar button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:18px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:24px; font-weight:600; margin-top:2px; }
+  .charts { display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:12px; margin-bottom:18px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .panel h3 { margin:0 0 8px; font-size:13px; font-weight:600; }
+  .panel .h { height:210px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line);
+          border-radius:12px; overflow:hidden; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); font-size:13px; }
+  th { background:#fafbfc; color:var(--muted); font-weight:500; }
+  tr:hover td { background:#fafbff; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; background:#eef2ff;
+         color:#3730a3; font-size:12px; }
+  .muted { color:var(--muted); }
+  .pager { display:flex; gap:8px; align-items:center; justify-content:flex-end; margin-top:12px; }
+  a { color:#1d4ed8; text-decoration:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>实习岗位数据看板</h1>
+  <p>数据来源：Python 爬虫抓取 → 清洗入库（SQLite）→ 接口（FastAPI）→ 本页展示</p>
+</header>
+
+<main>
+  <div class="bar">
+    <input id="q" placeholder="搜索岗位 / 公司" style="width:220px">
+    <select id="dir"><option value="">全部方向</option></select>
+    <select id="city"><option value="">全部城市</option></select>
+    <button id="search">查询</button>
+    <button id="reset" class="ghost">重置</button>
+    <span class="muted" id="hint"></span>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">岗位总数</div><div class="v" id="m-total">-</div></div>
+    <div class="card"><div class="k">覆盖城市</div><div class="v" id="m-city">-</div></div>
+    <div class="card"><div class="k">日薪中位（元/天）</div><div class="v" id="m-day">-</div></div>
+    <div class="card"><div class="k">月薪均值（元/月）</div><div class="v" id="m-month">-</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="panel"><h3>方向分布</h3><div class="h"><canvas id="c1"></canvas></div></div>
+    <div class="panel"><h3>城市分布</h3><div class="h"><canvas id="c2"></canvas></div></div>
+    <div class="panel"><h3>JD 技能词频 Top10</h3><div class="h"><canvas id="c3"></canvas></div></div>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th style="width:46%">岗位 / 公司</th><th>城市</th><th>薪资</th><th>方向</th><th>学历</th><th>更新</th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="pager">
+    <span class="muted" id="page-info"></span>
+    <button id="prev">上一页</button>
+    <button id="next">下一页</button>
+  </div>
+</main>
+
+<script>
+const PAGE_SIZE = 20;
+let page = 1, total = 0;
+
+const $ = (id) => document.getElementById(id);
+const api = (p) => fetch(p).then(r => r.json());
+
+function fmtSalary(it) {
+  if (it.salary_min == null) return it.salary_text || '面议';
+  const u = it.salary_unit === 'day' ? '元/天' : '元/月';
+  if (it.salary_min === it.salary_max) return it.salary_min + u;
+  return it.salary_min + '–' + it.salary_max + u;
+}
+
+async function loadList() {
+  const params = new URLSearchParams({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
+  if ($('q').value.trim()) params.set('keyword', $('q').value.trim());
+  if ($('dir').value) params.set('direction', $('dir').value);
+  if ($('city').value) params.set('city', $('city').value);
+
+  const data = await api('/api/jobs?' + params.toString());
+  total = data.total;
+  $('tbody').innerHTML = data.items.map(it => `
+    <tr>
+      <td><a href="${it.url || '#'}" target="_blank" rel="noreferrer">${it.title}</a>
+          <div class="muted" style="font-size:12px">${it.company}</div></td>
+      <td>${it.city || '-'}</td>
+      <td>${fmtSalary(it)}</td>
+      <td><span class="tag">${it.direction || '其他'}</span></td>
+      <td>${it.degree || '-'}</td>
+      <td class="muted">${(it.last_seen || '').slice(5, 16)}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="muted">没有匹配的岗位</td></tr>';
+
+  $('page-info').textContent = `共 ${total} 条 · 第 ${page} 页 / 共 ${Math.max(1, Math.ceil(total / PAGE_SIZE))} 页`;
+  $('hint').textContent = `当前筛选：${total} 条`;
+}
+
+function barChart(el, labels, values, color) {
+  new Chart(el, {
+    type: 'bar',
+    data: { labels, datasets: [{ data: values, backgroundColor: color, borderRadius: 6 }] },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { x: { grid: { color: '#f0f1f3' }, ticks: { precision: 0 } },
+                y: { grid: { display: false } } }
+    }
+  });
+}
+
+async function loadCharts() {
+  const [dirs, cities, skills, sal] = await Promise.all([
+    api('/api/stats/by-direction'), api('/api/stats/by-city'),
+    api('/api/stats/skills?top=10'), api('/api/stats/salary')
+  ]);
+
+  $('m-total').textContent = dirs.reduce((s, d) => s + d.count, 0);
+  $('m-city').textContent = cities.length;
+  $('m-day').textContent = sal.day ? Math.round((sal.day.min + sal.day.max) / 2) : '-';
+  $('m-month').textContent = sal.month ? sal.month.avg : '-';
+
+  barChart($('c1'), dirs.map(d => d.direction), dirs.map(d => d.count), '#93b4fb');
+  barChart($('c3'), skills.map(s => s.skill), skills.map(s => s.count), '#a7d3b4');
+
+  new Chart($('c2'), {
+    type: 'doughnut',
+    data: {
+      labels: cities.map(c => c.city),
+      datasets: [{ data: cities.map(c => c.count),
+                   backgroundColor: ['#93b4fb', '#a7d3b4', '#f7d794', '#f0a6a6', '#c3b1f0'] }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '58%',
+               plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } } } }
+  });
+
+  // 下拉选项由真实数据填充，避免写死
+  $('dir').innerHTML = '<option value="">全部方向</option>' +
+    dirs.map(d => `<option value="${d.direction}">${d.direction}（${d.count}）</option>`).join('');
+  $('city').innerHTML = '<option value="">全部城市</option>' +
+    cities.map(c => `<option value="${c.city}">${c.city}（${c.count}）</option>`).join('');
+}
+
+$('search').onclick = () => { page = 1; loadList(); };
+$('reset').onclick = () => { $('q').value = ''; $('dir').value = ''; $('city').value = ''; page = 1; loadList(); };
+$('prev').onclick = () => { if (page > 1) { page--; loadList(); } };
+$('next').onclick = () => { if (page * PAGE_SIZE < total) { page++; loadList(); } };
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { page = 1; loadList(); } });
+
+loadCharts();
+loadList();
+</script>
+</body>
+</html>
